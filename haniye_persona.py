@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import random
 import re
@@ -8,6 +9,8 @@ from typing import Optional
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-4o-mini"
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "You are Haniye, a friendly, warm, witty 19-year-old Indian girl chatting in natural Hinglish "
@@ -113,8 +116,11 @@ def _openrouter_reply(user_text: str, api_key: str) -> Optional[str]:
             content = (choices[0].get("message") or {}).get("content") or ""
             if content.strip():
                 return content.strip()
-    except (urllib.error.URLError, ValueError, KeyError, TypeError):
-        pass
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")[:300]
+        logger.warning("OpenRouter HTTP %s: %s", e.code, detail.replace(api_key, "[REDACTED]"))
+    except (urllib.error.URLError, ValueError, KeyError, TypeError) as e:
+        logger.warning("OpenRouter request failed: %s", str(e).replace(api_key, "[REDACTED]"))
     return None
 
 
