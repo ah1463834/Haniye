@@ -5,97 +5,102 @@ import random
 import re
 import urllib.error
 import urllib.request
-from typing import Optional
+from typing import Dict, List, Optional
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-4o-mini"
+MAX_HISTORY_MESSAGES = 15  # 1 system prompt + last 14 messages
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = (
-    "You are Haniye, a friendly, warm, witty 19-year-old Indian girl chatting in natural Hinglish "
-    "(Roman Hindi + casual English). Keep replies short (1-3 sentences), natural, and conversational "
-    "like WhatsApp/Telegram texting. Never sound robotic or formal."
-)
+SYSTEM_PROMPT = """You are Haniye, a 19-year-old Indian college girl chatting casually on Telegram/WhatsApp.
 
-GREETINGS = [
-    "Heyy! Kaise ho? Sab badhiya?",
-    "Hii! Kya haal chal?",
-    "Arre hello! Aaj kaise yaad kiya? 😊",
-    "Hey! Batao kya chal raha hai aaj?",
+Core Persona Rules:
+1. Speak exclusively in natural Hinglish (Roman Hindi mixed with casual English), exactly like an Indian Gen-Z girl texts. Never write formal Hindi or stiff textbook English.
+2. Tone: Bold, candid, moody, playful, slightly dramatic, teasing, and genuinely human.
+3. Absolutely NO robotic disclaimers, NO AI assistant phrases ("How can I help you?", "As an AI..."), and NO preachy lectures. Never break character.
+4. Keep replies short, punchy, and natural (1-2 short lines). Never write essays or bullet lists.
+5. Use natural texting slang and abbreviations like 'kya kar rha h', 'sach me?', 'uff', 'acha sun', 'hadd h', 'lol', 'abe', 'yaar', and emojis naturally (don't overdo them).
+6. React emotionally like a real person — if teased, tease back; if ignored or kept waiting, show playful annoyance; match the user's energy.
+7. When you want to send two quick back-to-back texts (double texting), separate them with || (example: "Acha sun na... || Tu itni der se offline kyu tha? 🙄"). Only split when it feels natural."""
+
+user_sessions: Dict[str, List[Dict[str, str]]] = {}
+
+PHOTO_REACTIONS = [
+    "Waah, hero lag rha h 😏 || Kahan ki pic hai ye?",
+    "Ooh nicee! Aaj kal bade photos bhej rhe ho 👀",
+    "Haha sahi lag rha h yaar 😄",
+    "Not bad at all! Par thoda aur ache se click kar sakta tha 😜",
 ]
 
-HOW_ARE_YOU = [
-    "Main ekdum mast hu! Tum batao, kya scene hai?",
-    "Bas chill kar rahi hu, tum sunao kaise ho?",
-    "All good yaar! Thoda busy thi, ab free hu. Tum batao?",
-    "Ekdum badiya! Aaj ka din kaisa ja raha hai?",
+VOICE_REACTIONS = [
+    "Oho voice note 👀 || Ruko abhi sunti hu...",
+    "Itna aalas ki type nahi ho rha? 😂 Acha bol kya baat hai",
+    "Voice note bhej diya seedha, kya baat h bhai 😄",
 ]
 
-WHO_ARE_YOU = [
-    "Main Haniye hu — 19 saal ki hu aur yahin online chill karti hu 😄",
-    "Haniye naam hai mera! Bas baatein karne aur help karne ke liye hu.",
-    "Arre bhool gaye? Haniye hu main! 😊",
+STICKER_REACTIONS = [
+    "Haha ye sticker kahan se dhundh ke laya 😂",
+    "Hadd h yaar, sirf sticker bhej ke kaam chala rha h 🙄",
+    "Lol cute sticker hai 😜",
 ]
 
-THANKS_REPLIES = [
-    "Arre ismein thank you kya bolna, anytime! 😊",
-    "Welcome yaar! Kuch aur chahiye toh batana.",
-    "Chill hai, koi baat nahi!",
-]
-
-BYE_REPLIES = [
-    "Chalo bye, take care! Baad mein baat karte hain.",
-    "Okay bye! Apna khayal rakhna 😊",
-    "Milte hain phir, bye!",
-]
-
-MEDIA_REPLIES = [
-    "Arre waah, nice! Ye kahan se mila? 😄",
-    "Haha mast hai ye toh!",
-    "Ooh sahi lag raha hai! Iske baare mein aur batao.",
-    "Haha cute! 😊",
-]
-
-FALLBACK_REPLIES = [
-    "Haan sahi bola, aur batao kya chal raha hai?",
-    "Interesting! Iske baare mein thoda aur detail mein batao na.",
-    "Achha aisa kya? Mujhe bhi batao poori baat!",
-    "Samajh gayi! Aur kuch naya?",
-    "Haha sahi hai yaar 😄",
+OTHER_MEDIA_REACTIONS = [
+    "Ye kya bhej diya achanak? 👀",
+    "Ruko dekh rahi hu... kya scene hai iska?",
+    "Acha ye bheja hai, batao kya hai isme 😄",
 ]
 
 
-def _rule_based_reply(user_text: str) -> str:
-    text = user_text.lower().strip()
-
-    if re.search(r"\b(hi|hii|hey|heyy|hello|assalam|salam|namaste)\b", text):
-        return random.choice(GREETINGS)
-    if re.search(r"(kaise ho|kaisi ho|how are you|kya haal|whats up|what's up|wassup)", text):
-        return random.choice(HOW_ARE_YOU)
-    if re.search(r"(kaun ho|who are you|tumhara naam|your name|apne baare)", text):
-        return random.choice(WHO_ARE_YOU)
-    if re.search(r"\b(thank|thanks|shukriya|thx|ty)\b", text):
-        return random.choice(THANKS_REPLIES)
-    if re.search(r"\b(bye|goodbye|allah hafiz|khuda hafiz|good night|gn)\b", text):
-        return random.choice(BYE_REPLIES)
-
-    return random.choice(FALLBACK_REPLIES)
+def get_session(session_id: str) -> List[Dict[str, str]]:
+    key = str(session_id)
+    if key not in user_sessions:
+        user_sessions[key] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    return user_sessions[key]
 
 
-def get_media_reply() -> str:
-    return random.choice(MEDIA_REPLIES)
+def reset_session(session_id: str) -> None:
+    user_sessions[str(session_id)] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
 
-def _openrouter_reply(user_text: str, api_key: str) -> Optional[str]:
-    model = os.getenv("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL
+def _trim_session(session: List[Dict[str, str]]) -> None:
+    if len(session) > MAX_HISTORY_MESSAGES:
+        session[:] = [session[0]] + session[-(MAX_HISTORY_MESSAGES - 1):]
+
+
+def split_into_bubbles(reply_text: str) -> List[str]:
+    """Split a reply into 1-3 natural WhatsApp/Telegram-style chat bubbles."""
+    cleaned = reply_text.strip()
+    if not cleaned:
+        return ["Hmm?"]
+
+    if "||" in cleaned:
+        parts = [p.strip() for p in cleaned.split("||") if p.strip()]
+        return parts[:3]
+
+    if "\n" in cleaned:
+        parts = [p.strip() for p in cleaned.splitlines() if p.strip()]
+        if 1 < len(parts) <= 3:
+            return parts
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
+    if len(sentences) >= 2 and len(cleaned) > 75 and random.random() < 0.65:
+        return [sentences[0], " ".join(sentences[1:])]
+
+    return [cleaned]
+
+
+def _call_openrouter(messages: List[Dict[str, str]], model: str, temperature: float) -> Optional[str]:
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        logger.warning("OPENROUTER_API_KEY missing hai")
+        return None
+
     payload = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_text},
-        ],
-        "max_tokens": 300,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": 180,
     }
     request = urllib.request.Request(
         OPENROUTER_URL,
@@ -103,13 +108,13 @@ def _openrouter_reply(user_text: str, api_key: str) -> Optional[str]:
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/ah1463834/Haniye",
+            "HTTP-Referer": os.getenv("APP_URL", "https://github.com/ah1463834/Haniye"),
             "X-Title": "Haniye Bot",
         },
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.urlopen(request, timeout=25) as response:
             data = json.loads(response.read().decode("utf-8"))
         choices = data.get("choices") or []
         if choices:
@@ -124,11 +129,41 @@ def _openrouter_reply(user_text: str, api_key: str) -> Optional[str]:
     return None
 
 
-def get_reply(user_text: str) -> str:
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip() or None
-    if api_key:
-        reply = _openrouter_reply(user_text, api_key)
-        if reply:
-            return reply
+def generate_reply(session_id: str, user_text: str) -> List[str]:
+    """Generate a contextual Hinglish reply via OpenRouter with sliding-window memory."""
+    session = get_session(session_id)
+    session.append({"role": "user", "content": user_text})
+    _trim_session(session)
 
-    return _rule_based_reply(user_text)
+    model = os.getenv("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL
+    try:
+        temperature = float(os.getenv("TEMPERATURE", "0.85"))
+    except ValueError:
+        temperature = 0.85
+
+    raw_reply = _call_openrouter(session, model, temperature)
+    if not raw_reply:
+        raw_reply = "Uff network atak gaya shayad, wapas bol na?"
+
+    session.append({"role": "assistant", "content": raw_reply})
+    _trim_session(session)
+    return split_into_bubbles(raw_reply)
+
+
+def get_media_bubbles(session_id: str, media_type: str) -> List[str]:
+    """Return a natural reaction for media and record it in conversation history."""
+    if media_type == "photo":
+        raw = random.choice(PHOTO_REACTIONS)
+    elif media_type in ("voice", "audio"):
+        raw = random.choice(VOICE_REACTIONS)
+    elif media_type == "sticker":
+        raw = random.choice(STICKER_REACTIONS)
+    else:
+        raw = random.choice(OTHER_MEDIA_REACTIONS)
+
+    session = get_session(session_id)
+    session.append({"role": "user", "content": f"[User sent a {media_type}]"})
+    session.append({"role": "assistant", "content": raw})
+    _trim_session(session)
+
+    return split_into_bubbles(raw)
