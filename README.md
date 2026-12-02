@@ -26,7 +26,14 @@ python app.py
 Test: `GET /` health, `POST /chat` with `{"message":"hey","session_id":"abc"}`, `POST /reset`.
 
 ## 2. GitHub / 24x7
-Repo public hai aur `.github/workflows/keep-alive.yml` har 4 ghante bot ko restart karta hai (free GitHub Actions minutes). Keys GitHub Secrets mein hain; `.env` gitignored hai — kabhi commit na karein.
+Repo public hai aur `.github/workflows/keep-alive.yml` **self-chaining** hai: har run bot ko 5h40m chalata hai, phir agla run khud queue kar deta hai (GitHub ka 6h job limit aur unreliable `schedule` bypass karne ke liye). `concurrency` ek waqt me sirf ek bot chalne deta hai.
+
+Secrets chahiye:
+- `TELEGRAM_BOT_TOKEN`
+- `OPENROUTER_API_KEY`
+- `WORKFLOW_PAT` — `actions:write` wala token, chain trigger karne ke liye
+
+`.env` gitignored hai — kabhi commit na karein.
 
 ## 3. Deploy (optional)
 PythonAnywhere ya kisi bhi always-on host par repo clone karein, `pip install -r requirements.txt`, `.env` banayein, aur `python bot.py` ko Always-on Task ke liye run karein. Web tab ke liye WSGI: `from app import app as application`.
