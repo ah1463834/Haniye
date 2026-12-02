@@ -1,19 +1,20 @@
 name: Haniye Bot 24x7
 
 on:
-  # UTC: 00:00, 04:00, 08:00, 12:00, 16:00, 20:00
-  schedule:
-    - cron: '0 */4 * * *'
   workflow_dispatch:
+  # Backup only: GitHub ka schedule best-effort hai, isliye bot khud agla run queue karta hai.
+  schedule:
+    - cron: '17 */4 * * *'
 
+# Ek waqt me sirf ek bot. Naya run queue me wait karega, purana cancel nahi hoga.
 concurrency:
   group: haniye-bot-24x7
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  keep-alive:
+  bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 235
+    timeout-minutes: 355
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,9 +27,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # 5h 40m tak bot chalao, phir agla run queue karke exit ho jao (6h job limit se pehle).
       - name: Run Haniye Telegram bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: openai/gpt-4o-mini
-        run: python bot.py
+          TEMPERATURE: '0.85'
+        run: timeout 20400 python -u bot.py || true
+
+      - name: Queue next run (24x7 chain)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.WORKFLOW_PAT }}
+        run: gh workflow run keep-alive.yml --ref main
